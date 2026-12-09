@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   Award,
+  BookOpen,
   CheckCircle2,
   Clock,
   Code2,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeViewer } from './CodeViewer';
+import { PlainEnglishGuide } from './PlainEnglishGuide';
 
 interface LevelData {
   id: string;
@@ -181,6 +183,7 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
 
   const [logs, setLogs] = useState<StepLog[]>([]);
   const [selectedComponentId, setSelectedComponentId] = useState<string>('student-controller');
+  const [viewMode, setViewMode] = useState<'story' | 'code'>('story');
   const [autoPlaying, setAutoPlaying] = useState(false);
   const autoPlayTimer = useRef<number | null>(null);
 
@@ -1008,6 +1011,9 @@ class LevelDefinition:
         </div>
       </div>
 
+      {/* Friendly Plain English Guide */}
+      <PlainEnglishGuide />
+
       {/* Main Grid: Game Board on Left, Multi-Component Tracer on Right */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Column: Board & Controls */}
@@ -1277,92 +1283,252 @@ class LevelDefinition:
         <div className="xl:col-span-6 space-y-5">
           {/* Active Call Pipeline for the Current Turn */}
           <div className="p-5 rounded-lg border border-[var(--gb-border)] bg-[var(--gb-bg0)] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--gb-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--gb-border)]">
               <div>
                 <div className="flex items-center gap-2">
                   <Workflow size={16} className="text-[var(--gb-orange)]" aria-hidden="true" />
                   <h2 className="font-display text-sm font-bold text-[var(--gb-fg0)]">
-                    Active Code &amp; Module Stack for this Step ({activeComponentsList.length})
+                    Step {turn}: {latestLog ? latestLog.action : 'Initialization'}
                   </h2>
                 </div>
                 <p className="mt-1 text-xs text-[var(--gb-fg3)]">
-                  Click any module below to inspect its exact code, role, and invariant in this turn.
+                  {viewMode === 'story'
+                    ? 'Simple, human breakdown of which teammate did what in this step.'
+                    : `Technical code stack and invariant checks (${activeComponentsList.length} modules active).`}
                 </p>
               </div>
 
-              {activeSelectedComponent && (
+              {/* View Mode Toggle: Story vs Technical Code */}
+              <div className="flex items-center gap-1 p-1 rounded-md bg-[var(--gb-bg1)] border border-[var(--gb-border)]">
                 <button
                   type="button"
-                  onClick={() => onInspectInGraph(activeSelectedComponent.graphNodeId)}
-                  className="inline-flex items-center gap-1 text-xs font-mono text-[var(--gb-yellow)] hover:underline cursor-pointer shrink-0"
+                  onClick={() => setViewMode('story')}
+                  className={`px-3 py-1 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === 'story'
+                      ? 'bg-[var(--gb-bg0)] text-[var(--gb-fg0)] border border-[var(--gb-border-strong)] shadow-sm'
+                      : 'text-[var(--gb-fg4)] hover:text-[var(--gb-fg1)]'
+                  }`}
                 >
-                  <span>Open in Graph</span>
-                  <ExternalLink size={11} aria-hidden="true" />
+                  <BookOpen size={13} className="text-[var(--gb-yellow)]" />
+                  <span>Plain Story</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setViewMode('code')}
+                  className={`px-3 py-1 text-xs font-semibold rounded transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === 'code'
+                      ? 'bg-[var(--gb-bg0)] text-[var(--gb-fg0)] border border-[var(--gb-border-strong)] shadow-sm'
+                      : 'text-[var(--gb-fg4)] hover:text-[var(--gb-fg1)]'
+                  }`}
+                >
+                  <Code2 size={13} className="text-[var(--gb-aqua)]" />
+                  <span>Technical Code</span>
+                </button>
+              </div>
             </div>
 
-            {/* Clickable Module Pills in Pipeline Order */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-md bg-[var(--gb-bg1)] border border-[var(--gb-border)]">
-              {activeComponentsList.map((comp) => {
-                const isSelected = comp.id === activeSelectedComponent?.id;
-                return (
-                  <button
-                    key={comp.id}
-                    type="button"
-                    onClick={() => setSelectedComponentId(comp.id)}
-                    className={`px-2.5 py-1 text-xs font-mono font-semibold rounded transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-[var(--gb-bg0)] text-[var(--gb-fg0)] border border-[var(--gb-orange)] shadow-sm'
-                        : 'text-[var(--gb-fg3)] hover:text-[var(--gb-fg0)]'
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        comp.accent === 'green'
-                          ? 'bg-[var(--gb-green)]'
-                          : comp.accent === 'yellow'
-                          ? 'bg-[var(--gb-yellow)]'
-                          : comp.accent === 'aqua'
-                          ? 'bg-[var(--gb-aqua)]'
-                          : comp.accent === 'blue'
-                          ? 'bg-[var(--gb-blue)]'
-                          : comp.accent === 'red'
-                          ? 'bg-[var(--gb-red)]'
-                          : 'bg-[var(--gb-orange)]'
-                      }`}
-                    />
-                    <span>{comp.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Selected Component Code & Invariant Box */}
-            {activeSelectedComponent && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between text-xs font-mono">
-                  <span className="text-[var(--gb-yellow)] font-semibold">
-                    {activeSelectedComponent.file} ({activeSelectedComponent.owner})
-                  </span>
-                  <span className="text-[var(--gb-aqua)] font-semibold">
-                    {activeSelectedComponent.symbol}
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-border)] text-xs text-[var(--gb-fg2)] leading-relaxed">
-                  <div className="font-semibold text-[var(--gb-fg0)] mb-0.5">
-                    Role in this turn: {activeSelectedComponent.role}
+            {/* When in Story Mode: Easy-to-understand student action cards */}
+            {viewMode === 'story' ? (
+              <div className="space-y-4">
+                {/* Friendly Summary Banner */}
+                <div className="p-3.5 rounded-md border border-[var(--gb-border)] bg-[var(--gb-bg1)]/60 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="font-bold text-[var(--gb-yellow)] flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-[var(--gb-yellow)]" />
+                      <span>{feedback.ok ? 'Action Accepted' : 'Action Rejected'}</span>
+                    </span>
+                    <span className="text-[var(--gb-fg3)]">Turn #{turn}</span>
                   </div>
-                  <strong className="text-[var(--gb-orange)]">Invariant Verified:</strong>{' '}
-                  {activeSelectedComponent.invariant}
+                  <p className="text-[var(--gb-fg1)] leading-relaxed">{feedback.msg}</p>
                 </div>
 
-                <CodeViewer
-                  code={activeSelectedComponent.activeSnippet}
-                  fileName={activeSelectedComponent.file}
-                  highlightSymbols={{}}
-                />
+                {/* Team Role Activity Cards */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--gb-fg3)]">
+                      Teammates Involved In This Step ({activeComponentsList.length})
+                    </span>
+                    <span className="text-[11px] text-[var(--gb-fg4)]">
+                      Cooperating via clean contracts
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {activeComponentsList.map((comp) => {
+                      const getTeammateMeta = (owner: string, id: string) => {
+                        if (owner === 'Batoy' || id.includes('controller')) {
+                          return {
+                            emoji: '🧠',
+                            role: 'AI Brain',
+                            summary: 'Calculated the next optimal move using Dijkstra algorithm.',
+                          };
+                        }
+                        if (owner === 'Gonzaga' || id.includes('terrain')) {
+                          return {
+                            emoji: '🗺️',
+                            role: 'Map Maker',
+                            summary: 'Checked that the target cell is a walkable floor tile, not a wall.',
+                          };
+                        }
+                        if (owner === 'Rafak' || id.includes('level')) {
+                          return {
+                            emoji: '🚪',
+                            role: 'Decorator',
+                            summary: 'Maintained the level dimensions, Start & Exit doors, and room layout.',
+                          };
+                        }
+                        if (owner === 'Sanchez' || id.includes('character')) {
+                          return {
+                            emoji: '👤',
+                            role: 'Player ID',
+                            summary: 'Kept player identity verified and valid.',
+                          };
+                        }
+                        if (owner === 'Oepena' || id.includes('artifact') || id.includes('enemy')) {
+                          return {
+                            emoji: id.includes('artifact') ? '💎' : '⚔️',
+                            role: id.includes('artifact') ? 'Treasure' : 'Monster',
+                            summary: id.includes('artifact')
+                              ? 'Provided collectible value and updated inventory score.'
+                              : 'Provided hazard penalty and combat resolution.',
+                          };
+                        }
+                        return {
+                          emoji: '⚖️',
+                          role: 'Strict Referee',
+                          summary: 'Checked bounds and invariants, preventing illegal moves or cheating.',
+                        };
+                      };
+
+                      const meta = getTeammateMeta(comp.owner, comp.id);
+
+                      return (
+                        <div
+                          key={comp.id}
+                          className="p-3 rounded-md border border-[var(--gb-border)] bg-[var(--gb-bg-hard)] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5">
+                              <span>{meta.emoji}</span>
+                              <span className="font-bold text-xs text-[var(--gb-fg0)]">
+                                {comp.owner}
+                              </span>
+                              <span className="text-[10px] text-[var(--gb-fg4)] font-mono">
+                                ({meta.role})
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-mono text-[var(--gb-yellow)]">
+                              {comp.name}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--gb-fg2)] leading-relaxed">
+                            {comp.role}
+                          </p>
+                          <p className="text-[11px] text-[var(--gb-fg3)] leading-normal italic">
+                            "{meta.summary}"
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-md border border-[var(--gb-border)] bg-[var(--gb-bg1)]/40 flex items-center justify-between text-xs">
+                  <span className="text-[var(--gb-fg3)]">
+                    Want to see the underlying Python code and dataclasses?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('code')}
+                    className="font-semibold text-[var(--gb-aqua)] hover:underline cursor-pointer flex items-center gap-1"
+                  >
+                    <span>View Python Code</span>
+                    <ArrowRight size={12} />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* When in Code Mode: Technical Module Pills and CodeViewer */
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--gb-fg3)]">
+                    Click any module pill to inspect its exact code, role, and invariant:
+                  </span>
+                  {activeSelectedComponent && (
+                    <button
+                      type="button"
+                      onClick={() => onInspectInGraph(activeSelectedComponent.graphNodeId)}
+                      className="inline-flex items-center gap-1 text-xs font-mono text-[var(--gb-yellow)] hover:underline cursor-pointer shrink-0"
+                    >
+                      <span>Open in Graph</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Clickable Module Pills in Pipeline Order */}
+                <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-md bg-[var(--gb-bg1)] border border-[var(--gb-border)]">
+                  {activeComponentsList.map((comp) => {
+                    const isSelected = comp.id === activeSelectedComponent?.id;
+                    return (
+                      <button
+                        key={comp.id}
+                        type="button"
+                        onClick={() => setSelectedComponentId(comp.id)}
+                        className={`px-2.5 py-1 text-xs font-mono font-semibold rounded transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-[var(--gb-bg0)] text-[var(--gb-fg0)] border border-[var(--gb-orange)] shadow-sm'
+                            : 'text-[var(--gb-fg3)] hover:text-[var(--gb-fg0)]'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            comp.accent === 'green'
+                              ? 'bg-[var(--gb-green)]'
+                              : comp.accent === 'yellow'
+                              ? 'bg-[var(--gb-yellow)]'
+                              : comp.accent === 'aqua'
+                              ? 'bg-[var(--gb-aqua)]'
+                              : comp.accent === 'blue'
+                              ? 'bg-[var(--gb-blue)]'
+                              : comp.accent === 'red'
+                              ? 'bg-[var(--gb-red)]'
+                              : 'bg-[var(--gb-orange)]'
+                          }`}
+                        />
+                        <span>{comp.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Component Code & Invariant Box */}
+                {activeSelectedComponent && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between text-xs font-mono">
+                      <span className="text-[var(--gb-yellow)] font-semibold">
+                        {activeSelectedComponent.file} ({activeSelectedComponent.owner})
+                      </span>
+                      <span className="text-[var(--gb-aqua)] font-semibold">
+                        {activeSelectedComponent.symbol}
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-border)] text-xs text-[var(--gb-fg2)] leading-relaxed">
+                      <div className="font-semibold text-[var(--gb-fg0)] mb-0.5">
+                        Role in this turn: {activeSelectedComponent.role}
+                      </div>
+                      <strong className="text-[var(--gb-orange)]">Invariant Verified:</strong>{' '}
+                      {activeSelectedComponent.invariant}
+                    </div>
+
+                    <CodeViewer
+                      code={activeSelectedComponent.activeSnippet}
+                      fileName={activeSelectedComponent.file}
+                      highlightSymbols={{}}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
