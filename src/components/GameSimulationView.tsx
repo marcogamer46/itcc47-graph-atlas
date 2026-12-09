@@ -10,7 +10,9 @@ import {
   Cpu,
   ExternalLink,
   Flame,
+  Gem,
   Layers,
+  Map as MapIcon,
   Pause,
   Play,
   RotateCcw,
@@ -18,6 +20,7 @@ import {
   Sparkles,
   Swords,
   User,
+  Workflow,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -132,19 +135,30 @@ type ActionType =
   | 'COLLECT'
   | 'ENGAGE'
   | 'WAIT'
-  | 'EXIT';
+  | 'EXIT'
+  | 'INIT_LEVEL';
+
+export interface ComponentTrace {
+  id: string;
+  name: string;
+  file: string;
+  owner: string;
+  role: string;
+  activeSnippet: string;
+  symbol: string;
+  invariant: string;
+  graphNodeId: string;
+  accent: 'green' | 'yellow' | 'aqua' | 'blue' | 'red' | 'orange' | 'purple';
+}
 
 interface StepLog {
   turn: number;
   action: ActionType;
   pos: [number, number];
-  component: string;
-  symbol: string;
-  rule: string;
-  codeSnippet: string;
   pointsDelta: number;
   message: string;
   ok: boolean;
+  activeComponents: ComponentTrace[];
 }
 
 interface GameSimulationViewProps {
@@ -166,23 +180,186 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
   });
 
   const [logs, setLogs] = useState<StepLog[]>([]);
+  const [selectedComponentId, setSelectedComponentId] = useState<string>('student-controller');
   const [autoPlaying, setAutoPlaying] = useState(false);
   const autoPlayTimer = useRef<number | null>(null);
 
-  const resetLevel = useCallback((lvl: LevelData) => {
-    setPlayerPos(lvl.start);
-    setCollectedArtifacts({});
-    setDefeatedEnemies({});
-    setTurn(0);
-    setIsFinished(false);
-    setAutoPlaying(false);
-    if (autoPlayTimer.current) window.clearInterval(autoPlayTimer.current);
-    setLogs([]);
-    setFeedback({
-      msg: `Level ready: ${lvl.name}. ${lvl.tip}`,
-      ok: true,
-    });
+  // Compute generation trace for all 6 components
+  const getLevelInitTrace = useCallback((lvl: LevelData): ComponentTrace[] => {
+    return [
+      {
+        id: 'student-terrain',
+        name: 'terrain_generator.py',
+        file: 'src/student/terrain_generator.py',
+        owner: 'Gonzaga',
+        role: 'Carves ASCII Floor Grid',
+        symbol: 'TerrainGenerator.generate_terrain',
+        graphNodeId: 'student-terrain',
+        accent: 'green',
+        invariant: 'Generates deterministic rectangular rows (# walls, . floor) matching TerrainGenerationSpec.',
+        activeSnippet: `def generate_terrain(self, specification: TerrainGenerationSpec, seed: int) -> Terrain:
+    rng = random.Random(seed)
+    # Generates topology: ${lvl.topology}
+    ${
+      lvl.topology === 'BRANCHING_TREE'
+        ? `opened = self._grow_tree(rng, rows, columns, target, acyclic=True)\nif self._has_branch(opened):\n    break # degree >= 3 junction`
+        : lvl.topology === 'BENT_PATH'
+        ? `opened = self._bent_path(rng, rows, columns, target)`
+        : `opened = self._straight_path(rng, rows, columns, target)`
+    }
+    return Terrain(terrain_rows=tuple(''.join(row) for row in grid))`,
+      },
+      {
+        id: 'student-level',
+        name: 'level_generator.py',
+        file: 'src/student/level_generator.py',
+        owner: 'Rafak',
+        role: 'Picks Endpoints & Places Entities',
+        symbol: 'LevelGenerator.generate_level',
+        graphNodeId: 'student-level',
+        accent: 'yellow',
+        invariant: 'Uses injected TerrainGeneratorContract; locates degree-1 start/exit and non-overlapping entities.',
+        activeSnippet: `def generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition:
+    terrain = self._generator.generate_terrain(specification.terrain_spec, seed)
+    open_tiles = self._open_tiles(terrain)
+    start, exit_pos = self._pick_endpoints(rng, specification, terrain, open_tiles)
+    artifacts, enemies = self._place_entities(rng, specification, open_tiles, start, exit_pos)
+    return LevelDefinition(level_id="${lvl.id}", terrain=terrain, start=start, exit=exit_pos, ...)`,
+      },
+      {
+        id: 'student-character',
+        name: 'character.py',
+        file: 'src/student/character.py',
+        owner: 'Sanchez',
+        role: 'Player Identity Wrapper',
+        symbol: 'Character(agent_id)',
+        graphNodeId: 'student-character',
+        accent: 'aqua',
+        invariant: 'Validates non-empty trimmed agent_id up-front using CharacterDefinition.',
+        activeSnippet: `class Character:
+    def __init__(self, agent_id: str) -> None:
+        self._definition = CharacterDefinition(agent_id)
+        self._agent_id = self._definition.agent_id
+    @property
+    def agent_id(self) -> str:
+        return self._agent_id`,
+      },
+      {
+        id: 'student-artifact',
+        name: 'artifact.py',
+        file: 'src/student/artifact.py',
+        owner: 'Oepena',
+        role: 'Artifact Entity Instances',
+        symbol: 'Artifact(artifact_id, pos, value)',
+        graphNodeId: 'student-artifact',
+        accent: 'blue',
+        invariant: 'Constructs read-only collectible gems; validated via ArtifactDefinition.',
+        activeSnippet: `class Artifact:
+    def __init__(self, artifact_id: str, position: Position, value: int) -> None:
+        definition = ArtifactDefinition(artifact_id, position, value)
+        self._artifact_id = definition.artifact_id
+        self._position = definition.position
+        self._value = definition.value`,
+      },
+      {
+        id: 'student-enemy',
+        name: 'enemy.py',
+        file: 'src/student/enemy.py',
+        owner: 'Oepena',
+        role: 'Hazard Entity Instances',
+        symbol: 'Enemy(enemy_id, pos, penalty)',
+        graphNodeId: 'student-enemy',
+        accent: 'red',
+        invariant: 'Constructs read-only hazard entities; validated via EnemyDefinition.',
+        activeSnippet: `class Enemy:
+    def __init__(self, enemy_id: str, position: Position, encounter_penalty: int) -> None:
+        definition = EnemyDefinition(enemy_id, position, encounter_penalty)
+        self._enemy_id = definition.enemy_id
+        self._position = definition.position
+        self._encounter_penalty = definition.encounter_penalty`,
+      },
+      {
+        id: 'student-controller',
+        name: 'controller.py',
+        file: 'src/student/controller.py',
+        owner: 'Batoy',
+        role: 'Dijkstra Solver Initialization',
+        symbol: 'AgentController.__init__',
+        graphNodeId: 'student-controller',
+        accent: 'orange',
+        invariant: 'Constructed fresh for each run with reset turn_count = 0.',
+        activeSnippet: `class AgentController:
+    def __init__(self) -> None:
+        self.turn_count = 0
+        # Solver plans against future patrol positions and static enemy locations`,
+      },
+      {
+        id: 'api-adapters',
+        name: '_adapters.py',
+        file: 'src/api/_adapters.py',
+        owner: 'Instructor API',
+        role: 'Capture-Once Detachment',
+        symbol: 'to_character_definition & to_artifact_definition',
+        graphNodeId: 'api-adapters',
+        accent: 'aqua',
+        invariant: 'Reads getters exactly once, verifies _exact(Position), and detaches canonical objects.',
+        activeSnippet: `def to_character_definition(source: CharacterContract) -> CharacterDefinition:
+    captured = source.agent_id
+    return CharacterDefinition(captured)`,
+      },
+      {
+        id: 'api-values',
+        name: '_values.py',
+        file: 'src/api/_values.py',
+        owner: 'Instructor API',
+        role: 'Canonical LevelDefinition',
+        symbol: 'LevelDefinition.__post_init__',
+        graphNodeId: 'api-values',
+        accent: 'blue',
+        invariant: 'Frozen dataclass validates rectangular terrain, non-negative coordinates, and sorts entities.',
+        activeSnippet: `@dataclass(frozen=True, slots=True, kw_only=True)
+class LevelDefinition:
+    level_id: str
+    terrain: Terrain
+    start: Position
+    exit: Position
+    character: CharacterDefinition
+    artifacts: tuple[ArtifactDefinition, ...]
+    enemies: tuple[EnemyDefinition, ...]`,
+      },
+    ];
   }, []);
+
+  const resetLevel = useCallback(
+    (lvl: LevelData) => {
+      setPlayerPos(lvl.start);
+      setCollectedArtifacts({});
+      setDefeatedEnemies({});
+      setTurn(0);
+      setIsFinished(false);
+      setAutoPlaying(false);
+      if (autoPlayTimer.current) window.clearInterval(autoPlayTimer.current);
+
+      const initTrace = getLevelInitTrace(lvl);
+      setLogs([
+        {
+          turn: 0,
+          action: 'INIT_LEVEL',
+          pos: lvl.start,
+          pointsDelta: 0,
+          message: `Level initialized: ${lvl.name}. All 6 student modules assembled!`,
+          ok: true,
+          activeComponents: initTrace,
+        },
+      ]);
+      setSelectedComponentId('student-terrain');
+      setFeedback({
+        msg: `Level ready: ${lvl.name}. ${lvl.tip}`,
+        ok: true,
+      });
+    },
+    [getLevelInitTrace]
+  );
 
   const handleSelectLevel = (idx: number) => {
     setLevelIndex(idx);
@@ -229,7 +406,7 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
     return Math.abs(r1 - r2) + Math.abs(c1 - c2) === 1;
   };
 
-  // Execute one action according to exact runtime rules
+  // Execute one action according to exact runtime rules, capturing multi-component trace
   const executeAction = useCallback(
     (action: ActionType): boolean => {
       if (isFinished) return false;
@@ -242,11 +419,8 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
       let nextPos: [number, number] = [r, c];
       let ok = false;
       let msg = '';
-      let component = 'src/student/controller.py';
-      let symbol = 'choose_action()';
-      let rule = '';
-      let codeSnippet = '';
       let pointsDelta = -1; // 1 action cost
+      const activeComponents: ComponentTrace[] = [];
 
       const DIRS: Record<string, [number, number]> = {
         MOVE_NORTH: [-1, 0],
@@ -260,40 +434,207 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
         const nr = r + dr;
         const nc = c + dc;
         const hitsPatrol = patrolNext && patrolNext[0] === nr && patrolNext[1] === nc;
-        const hitsStaticEnemy = enemyAt(nr, nc) && (!level.patrols || level.patrols[0]?.id !== enemyAt(nr, nc)?.id);
+        const hitsStaticEnemy =
+          enemyAt(nr, nc) && (!level.patrols || level.patrols[0]?.id !== enemyAt(nr, nc)?.id);
 
         if (isWall(nr, nc)) {
           msg = `Illegal move: ${action} targets wall or out-of-bounds at (${nr},${nc}).`;
-          rule = 'Terrain.is_traversable(step) == False';
-          codeSnippet = `if not state.level.terrain.is_traversable(step):\n    continue # Rejected: Wall coordinate`;
+          activeComponents.push(
+            {
+              id: 'student-terrain',
+              name: 'terrain_generator.py',
+              file: 'src/student/terrain_generator.py',
+              owner: 'Gonzaga',
+              role: 'Boundary Wall Check',
+              symbol: 'Terrain.is_traversable',
+              graphNodeId: 'student-terrain',
+              accent: 'green',
+              invariant: 'Grid bounds violation or wall ("#") cell.',
+              activeSnippet: `# Evaluated: (${nr}, ${nc}) is '#' or outside grid bounds\nreturn self.is_in_bounds(position) and self.terrain_rows[position.row][position.column] == "."`,
+            },
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Action Rejection',
+              symbol: 'AgentController.choose_action',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Controller must not emit moves targeting walls.',
+              activeSnippet: `if not state.level.terrain.is_traversable(step):\n    continue # Pruned branch`,
+            }
+          );
         } else if (hitsPatrol) {
           msg = `Collision: Moving patrol arrives at (${nr},${nc}) on turn ${nextTurn}.`;
-          rule = 'patrol_next collision guard in AgentController._plan';
-          codeSnippet = `if step in patrol_now or step in patrol_next:\n    continue # Avoids moving patrol`;
+          activeComponents.push(
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Patrol Clock Check',
+              symbol: 'AgentController._patrol_cells',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Target coordinate intersects patrol position at turn + 1.',
+              activeSnippet: `patrol_next = self._patrol_cells(state, turn + 1)\nif step in patrol_now or step in patrol_next:\n    continue # Blocked: patrol approaching`,
+            },
+            {
+              id: 'student-enemy',
+              name: 'enemy.py',
+              file: 'src/student/enemy.py',
+              owner: 'Oepena',
+              role: 'Moving Patrol Schedule',
+              symbol: 'PatrolDefinition',
+              graphNodeId: 'student-enemy',
+              accent: 'red',
+              invariant: 'Moving patrols cannot be engaged; agent must wait or reroute.',
+              activeSnippet: `# Patrol schedule phase advances: (phase + 1) % len(positions)\nphase = (patrol.initial_phase + turn) % len(patrol.positions)`,
+            }
+          );
         } else if (hitsStaticEnemy) {
           msg = `Illegal move: Undefeated enemy blocks (${nr},${nc}). ENGAGE from beside it first.`;
-          rule = 'Enemy cell cannot be walked onto without prior ENGAGE';
-          codeSnippet = `if any(enemy.enemy_id not in defeated and enemy.position == step for enemy in static_enemies):\n    continue # Must ENGAGE first`;
+          activeComponents.push(
+            {
+              id: 'student-enemy',
+              name: 'enemy.py',
+              file: 'src/student/enemy.py',
+              owner: 'Oepena',
+              role: 'Static Enemy Hazard',
+              symbol: 'EnemyDefinition',
+              graphNodeId: 'student-enemy',
+              accent: 'red',
+              invariant: 'Enemy tile cannot be traversed until defeated via ENGAGE.',
+              activeSnippet: `# Undefeated enemy stands at (${nr}, ${nc})\n# Must call ENGAGE from adjacent tile first!`,
+            },
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Movement Guard',
+              symbol: 'AgentController._static_enemies',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Filters undefeated static enemies from traversable move targets.',
+              activeSnippet: `if any(enemy.enemy_id not in defeated and enemy.position == step for enemy in static_enemies):\n    continue # Must ENGAGE before traversing`,
+            }
+          );
         } else {
           ok = true;
           nextPos = [nr, nc];
           msg = `${action} ➔ (${nr}, ${nc}) accepted.`;
-          rule = 'WorldSnapshot.agent_position updated; patrol clock advances.';
-          codeSnippet = `node = (step, turn + 1, defeated)\nprevious[node] = (current, action_type, None)\nreturn WorldAction(action_type=WorldActionType.${action})`;
+          activeComponents.push(
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Emits Movement Action',
+              symbol: 'AgentController.choose_action',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Selects optimal next step from Dijkstra shortest path.',
+              activeSnippet: `node = (step, turn + 1, defeated)\nprevious[node] = (current, action_type, None)\nreturn WorldAction(action_type=WorldActionType.${action})`,
+            },
+            {
+              id: 'student-terrain',
+              name: 'terrain_generator.py',
+              file: 'src/student/terrain_generator.py',
+              owner: 'Gonzaga',
+              role: 'Validates Floor Cell',
+              symbol: 'Terrain.is_traversable',
+              graphNodeId: 'student-terrain',
+              accent: 'green',
+              invariant: 'Target coordinate (${nr}, ${nc}) verified as floor (".")',
+              activeSnippet: `def is_traversable(self, position: Position) -> bool:\n    return self.is_in_bounds(position) and self.terrain_rows[position.row][position.column] == "."`,
+            },
+            {
+              id: 'api-values',
+              name: '_values.py',
+              file: 'src/api/_values.py',
+              owner: 'Instructor API',
+              role: 'Updates WorldSnapshot',
+              symbol: 'WorldSnapshot',
+              graphNodeId: 'api-values',
+              accent: 'blue',
+              invariant: 'Frozen snapshot advances turn count to ${nextTurn} and updates agent_position.',
+              activeSnippet: `WorldSnapshot(\n    agent_position=Position(row=${nr}, column=${nc}),\n    turn=${nextTurn},\n    ...\n)`,
+            }
+          );
         }
       } else if (action === 'COLLECT') {
         const art = artifactAt(r, c);
         if (!art) {
           msg = `COLLECT rejected: No uncollected artifact at (${r},${c}). Move onto ◆ first.`;
-          rule = 'ArtifactContract: artifact_id must match Position on current tile';
-          codeSnippet = `for artifact in state.level.artifacts:\n    if artifact.position == position:\n        return WorldAction(action_type=WorldActionType.COLLECT, target_id=artifact.artifact_id)`;
+          activeComponents.push({
+            id: 'student-artifact',
+            name: 'artifact.py',
+            file: 'src/student/artifact.py',
+            owner: 'Oepena',
+            role: 'Artifact Contract Check',
+            symbol: 'ArtifactContract',
+            graphNodeId: 'student-artifact',
+            accent: 'blue',
+            invariant: 'No uncollected artifact exists at agent coordinate.',
+            activeSnippet: `# Rejection: Tile (${r}, ${c}) has no uncollected artifact`,
+          });
         } else {
           ok = true;
           setCollectedArtifacts((prev) => ({ ...prev, [art.id]: art.value }));
           pointsDelta += art.value;
           msg = `COLLECT accepted: Artifact ${art.id} collected! +${art.value} pts.`;
-          rule = 'collected_artifact_ids tuple updated in WorldSnapshot';
-          codeSnippet = `return WorldAction(action_type=WorldActionType.COLLECT, target_id="${art.id}")`;
+          activeComponents.push(
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Emits Collect Action',
+              symbol: 'AgentController.choose_action (COLLECT)',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Verifies uncollected artifact on tile and confirms no patrol arrives at turn + 1.',
+              activeSnippet: `for artifact in state.level.artifacts:\n    if (artifact.artifact_id not in state.collected_artifact_ids\n            and artifact.position == position\n            and position not in self._patrol_cells(state, state.turn + 1)):\n        return WorldAction(action_type=WorldActionType.COLLECT, target_id=artifact.artifact_id)`,
+            },
+            {
+              id: 'student-artifact',
+              name: 'artifact.py',
+              file: 'src/student/artifact.py',
+              owner: 'Oepena',
+              role: 'Provides Artifact Properties',
+              symbol: 'Artifact (artifact_id & value)',
+              graphNodeId: 'student-artifact',
+              accent: 'blue',
+              invariant: 'Artifact exposes @property artifact_id and @property value.',
+              activeSnippet: `@property\ndef value(self) -> int:\n    return self._value # Value: ${art.value} pts`,
+            },
+            {
+              id: 'api-adapters',
+              name: '_adapters.py',
+              file: 'src/api/_adapters.py',
+              owner: 'Instructor API',
+              role: 'Detaches ArtifactDefinition',
+              symbol: 'to_artifact_definition',
+              graphNodeId: 'api-adapters',
+              accent: 'aqua',
+              invariant: 'Reads artifact properties once and detaches Position to prevent mutations.',
+              activeSnippet: `def to_artifact_definition(source: ArtifactContract) -> ArtifactDefinition:\n    return ArtifactDefinition(*_entity_values(source, "Artifact", "artifact_id", "value"))`,
+            },
+            {
+              id: 'api-values',
+              name: '_values.py',
+              file: 'src/api/_values.py',
+              owner: 'Instructor API',
+              role: 'Appends Collected Tuple',
+              symbol: 'WorldSnapshot.collected_artifact_ids',
+              graphNodeId: 'api-values',
+              accent: 'blue',
+              invariant: 'Appends "${art.id}" to frozen tuple and adds +${art.value} points to score.',
+              activeSnippet: `object.__setattr__(self, "collected_artifact_ids", tuple(sorted(values)))`,
+            }
+          );
         }
       } else if (action === 'ENGAGE') {
         const adjacentEnemy = level.enemies.find(
@@ -301,33 +642,161 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
         );
         if (!adjacentEnemy) {
           msg = 'ENGAGE rejected: No undefeated enemy is orthogonal adjacent. Move adjacent first.';
-          rule = 'EnemyContract: Manhattan distance == 1 required for combat';
-          codeSnippet = `if abs(enemy.position.row - position.row) + abs(enemy.position.column - position.column) == 1:\n    node = (position, turn + 1, defeated | {enemy.enemy_id})`;
+          activeComponents.push({
+            id: 'student-enemy',
+            name: 'enemy.py',
+            file: 'src/student/enemy.py',
+            owner: 'Oepena',
+            role: 'Adjacency Failure',
+            symbol: 'EnemyContract',
+            graphNodeId: 'student-enemy',
+            accent: 'red',
+            invariant: 'Manhattan distance abs(dr) + abs(dc) must equal 1.',
+            activeSnippet: `# Rejection: No enemy adjacent to (${r}, ${c})`,
+          });
         } else {
           ok = true;
           setDefeatedEnemies((prev) => ({ ...prev, [adjacentEnemy.id]: adjacentEnemy.penalty }));
           pointsDelta -= adjacentEnemy.penalty;
           msg = `ENGAGE accepted: Cleared ${adjacentEnemy.id} (Penalty -${adjacentEnemy.penalty}).`;
-          rule = 'defeated_enemy_ids tuple updated; enemy cell now traversable';
-          codeSnippet = `return WorldAction(action_type=WorldActionType.ENGAGE, target_id="${adjacentEnemy.id}")`;
+          activeComponents.push(
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Emits Engage Action',
+              symbol: 'AgentController._plan (ENGAGE branch)',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Dijkstra chooses to engage static blocker because total cost < detour.',
+              activeSnippet: `node = (position, turn + 1, defeated | {enemy.enemy_id})\nstep_cost = cost + 1 + enemy.encounter_penalty\nprevious[node] = (current, WorldActionType.ENGAGE, enemy.enemy_id)\nreturn WorldAction(action_type=WorldActionType.ENGAGE, target_id="${adjacentEnemy.id}")`,
+            },
+            {
+              id: 'student-enemy',
+              name: 'enemy.py',
+              file: 'src/student/enemy.py',
+              owner: 'Oepena',
+              role: 'Encounter Penalty Provider',
+              symbol: 'Enemy (encounter_penalty)',
+              graphNodeId: 'student-enemy',
+              accent: 'red',
+              invariant: 'Enemy exposes @property encounter_penalty: int.',
+              activeSnippet: `@property\ndef encounter_penalty(self) -> int:\n    return self._encounter_penalty # Penalty: ${adjacentEnemy.penalty}`,
+            },
+            {
+              id: 'api-adapters',
+              name: '_adapters.py',
+              file: 'src/api/_adapters.py',
+              owner: 'Instructor API',
+              role: 'Detaches EnemyDefinition',
+              symbol: 'to_enemy_definition',
+              graphNodeId: 'api-adapters',
+              accent: 'aqua',
+              invariant: 'Captures enemy properties once at the referee boundary.',
+              activeSnippet: `def to_enemy_definition(source: EnemyContract) -> EnemyDefinition:\n    return EnemyDefinition(*_entity_values(source, "Enemy", "enemy_id", "encounter_penalty"))`,
+            },
+            {
+              id: 'api-values',
+              name: '_values.py',
+              file: 'src/api/_values.py',
+              owner: 'Instructor API',
+              role: 'Records Defeated Hazard',
+              symbol: 'WorldSnapshot.defeated_enemy_ids',
+              graphNodeId: 'api-values',
+              accent: 'blue',
+              invariant: 'Enemy tile now cleared and traversable in subsequent turns.',
+              activeSnippet: `object.__setattr__(self, "defeated_enemy_ids", tuple(sorted(values)))`,
+            }
+          );
         }
       } else if (action === 'WAIT') {
         ok = true;
         msg = 'WAIT accepted: Agent held position while patrol advanced.';
-        rule = 'WorldActionType.WAIT: Valid action when patrol obstructs path';
-        codeSnippet = `if WorldActionType.WAIT in state.allowed_actions:\n    return WorldAction.wait()`;
+        activeComponents.push(
+          {
+            id: 'student-controller',
+            name: 'controller.py',
+            file: 'src/student/controller.py',
+            owner: 'Batoy',
+            role: 'Emits Wait Action',
+            symbol: 'AgentController._plan (WAIT branch)',
+            graphNodeId: 'student-controller',
+            accent: 'orange',
+            invariant: 'Holds position for 1 turn so moving patrol clears collision tile.',
+            activeSnippet: `if WorldActionType.WAIT in state.allowed_actions:\n    node = (position, turn + 1, defeated)\n    return WorldAction.wait()`,
+          },
+          {
+            id: 'api-values',
+            name: '_values.py',
+            file: 'src/api/_values.py',
+            owner: 'Instructor API',
+            role: 'Patrol Clock Step',
+            symbol: 'PatrolDefinition.positions',
+            graphNodeId: 'api-values',
+            accent: 'blue',
+            invariant: 'Patrol schedule phase increments; agent position remains constant.',
+            activeSnippet: `phase = (patrol.initial_phase + turn) % len(patrol.positions)`,
+          }
+        );
       } else if (action === 'EXIT') {
         if (r !== level.exit[0] || c !== level.exit[1]) {
           msg = `EXIT rejected: Standing at (${r},${c}), not at exit (${level.exit[0]},${level.exit[1]}).`;
-          rule = 'state.agent_position == state.level.exit check';
-          codeSnippet = `if position == state.level.exit:\n    return WorldAction(action_type=WorldActionType.EXIT)`;
+          activeComponents.push({
+            id: 'student-controller',
+            name: 'controller.py',
+            file: 'src/student/controller.py',
+            owner: 'Batoy',
+            role: 'Exit Position Guard',
+            symbol: 'choose_action',
+            graphNodeId: 'student-controller',
+            accent: 'orange',
+            invariant: 'Agent must be on exit tile before emitting EXIT.',
+            activeSnippet: `# Rejection: (${r}, ${c}) != (${level.exit[0]}, ${level.exit[1]})`,
+          });
         } else {
           ok = true;
           setIsFinished(true);
           setAutoPlaying(false);
           msg = 'EXIT accepted! Level completed successfully!';
-          rule = 'Simulation terminated with SUCCESS result.';
-          codeSnippet = `if position == state.level.exit:\n    return WorldAction(action_type=WorldActionType.EXIT) # Run finished!`;
+          activeComponents.push(
+            {
+              id: 'student-controller',
+              name: 'controller.py',
+              file: 'src/student/controller.py',
+              owner: 'Batoy',
+              role: 'Emits Exit Action',
+              symbol: 'AgentController.choose_action (EXIT)',
+              graphNodeId: 'student-controller',
+              accent: 'orange',
+              invariant: 'Terminal action finishes the exploration run.',
+              activeSnippet: `if position == state.level.exit:\n    return WorldAction(action_type=WorldActionType.EXIT)`,
+            },
+            {
+              id: 'student-character',
+              name: 'character.py',
+              file: 'src/student/character.py',
+              owner: 'Sanchez',
+              role: 'Player Identity Survival',
+              symbol: 'Character.agent_id',
+              graphNodeId: 'student-character',
+              accent: 'aqua',
+              invariant: 'Player agent_id successfully survived to exit.',
+              activeSnippet: `@property\ndef agent_id(self) -> str:\n    return self._agent_id # Winner: "agent-explorer"`,
+            },
+            {
+              id: 'student-level',
+              name: 'level_generator.py',
+              file: 'src/student/level_generator.py',
+              owner: 'Rafak',
+              role: 'Level Exit Verification',
+              symbol: 'LevelDefinition.exit',
+              graphNodeId: 'student-level',
+              accent: 'yellow',
+              invariant: 'Matched level endpoint chosen during level generation.',
+              activeSnippet: `# Player reached designated exit Position(${level.exit[0]}, ${level.exit[1]})`,
+            }
+          );
         }
       }
 
@@ -338,18 +807,19 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
         setTurn(nextTurn);
       }
 
+      if (activeComponents.length > 0) {
+        setSelectedComponentId(activeComponents[0].id);
+      }
+
       setLogs((prev) => [
         {
           turn: nextTurn,
           action,
           pos: nextPos,
-          component,
-          symbol,
-          rule,
-          codeSnippet,
           pointsDelta,
           message: msg,
           ok,
+          activeComponents,
         },
         ...prev.slice(0, 19),
       ]);
@@ -456,7 +926,6 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
     isWall,
   ]);
 
-  // Step auto solver forward once
   const stepAutoSolver = useCallback(() => {
     const act = solveNextStep();
     if (act) {
@@ -482,29 +951,41 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
     };
   }, [autoPlaying, solveNextStep, executeAction]);
 
+  // Initialize on first mount
+  useEffect(() => {
+    resetLevel(GAME_LEVELS[0]);
+  }, [resetLevel]);
+
   const totalArtifactScore = Object.values(collectedArtifacts).reduce((a, b) => a + b, 0);
   const totalEnemyPenalty = Object.values(defeatedEnemies).reduce((a, b) => a + b, 0);
   const netScore = totalArtifactScore - totalEnemyPenalty - turn;
   const currentPatrolPos = getPatrolPosAtTurn(turn);
   const latestLog = logs[0];
+  const activeComponentsList = latestLog?.activeComponents ?? getLevelInitTrace(level);
+  const activeSelectedComponent =
+    activeComponentsList.find((c) => c.id === selectedComponentId) ?? activeComponentsList[0];
 
   return (
     <div className="max-w-[1440px] mx-auto p-6 space-y-6">
-      {/* Header */}
+      {/* Top Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[var(--gb-border)]">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-[var(--gb-aqua)] mb-1">
             <Cpu size={14} aria-hidden="true" />
-            <span>Interactive Runtime Simulation &amp; Live Code Tracer</span>
+            <span>Multi-Component Adventure Engine &amp; Full Code Execution Tracer</span>
           </div>
           <h1 className="font-display text-2xl font-bold text-[var(--gb-fg0)]">
             Adventure Engine Simulator
           </h1>
           <p className="mt-1 text-sm text-[var(--gb-fg3)] max-w-2xl">
-            Play manual actions or run the automated Dijkstra AI solver. Watch exactly what
-            Python code in <span className="font-mono text-[var(--gb-fg1)]">src/student</span> and
-            contract in <span className="font-mono text-[var(--gb-fg1)]">src/api</span> executes on
-            each turn.
+            Simulate the running game while watching all 6 student components (
+            <span className="font-mono text-[var(--gb-yellow)]">terrain</span>,{' '}
+            <span className="font-mono text-[var(--gb-yellow)]">level</span>,{' '}
+            <span className="font-mono text-[var(--gb-yellow)]">character</span>,{' '}
+            <span className="font-mono text-[var(--gb-yellow)]">artifact</span>,{' '}
+            <span className="font-mono text-[var(--gb-yellow)]">enemy</span>,{' '}
+            <span className="font-mono text-[var(--gb-yellow)]">controller</span>) and API adapters
+            collaborate in real time.
           </p>
         </div>
 
@@ -527,7 +1008,7 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
         </div>
       </div>
 
-      {/* Main Grid: Game Board on Left, Live Code & Contract Tracer on Right */}
+      {/* Main Grid: Game Board on Left, Multi-Component Tracer on Right */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Column: Board & Controls */}
         <div className="xl:col-span-6 space-y-5">
@@ -641,19 +1122,19 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
             <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-mono text-[var(--gb-fg3)]">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[var(--gb-yellow)] inline-block" />
-                <span>Agent</span>
+                <span>Agent (character.py)</span>
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[var(--gb-green)] inline-block" />
-                <span>Exit (E)</span>
+                <span>Exit (level_generator.py)</span>
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[var(--gb-aqua)] inline-block" />
-                <span>Artifact (◆)</span>
+                <span>Artifact (artifact.py)</span>
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[var(--gb-red)] inline-block" />
-                <span>Enemy / Patrol</span>
+                <span>Enemy (enemy.py)</span>
               </span>
             </div>
           </div>
@@ -792,50 +1273,96 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
           </div>
         </div>
 
-        {/* Right Column: Live Code & Contract Tracer */}
+        {/* Right Column: Multi-Component Call Stack & Execution Tracer */}
         <div className="xl:col-span-6 space-y-5">
-          {/* Active Module & Code Box */}
+          {/* Active Call Pipeline for the Current Turn */}
           <div className="p-5 rounded-lg border border-[var(--gb-border)] bg-[var(--gb-bg0)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--gb-border)]">
-              <div className="flex items-center gap-2">
-                <Code2 size={16} className="text-[var(--gb-orange)]" aria-hidden="true" />
-                <h2 className="font-display text-sm font-bold text-[var(--gb-fg0)]">
-                  Live Code Execution Hook
-                </h2>
+              <div>
+                <div className="flex items-center gap-2">
+                  <Workflow size={16} className="text-[var(--gb-orange)]" aria-hidden="true" />
+                  <h2 className="font-display text-sm font-bold text-[var(--gb-fg0)]">
+                    Active Code &amp; Module Stack for this Step ({activeComponentsList.length})
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-[var(--gb-fg3)]">
+                  Click any module below to inspect its exact code, role, and invariant in this turn.
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onInspectInGraph('student-controller')}
-                className="inline-flex items-center gap-1 text-xs font-mono text-[var(--gb-yellow)] hover:underline cursor-pointer"
-              >
-                <span>Inspect in Graph</span>
-                <ExternalLink size={11} aria-hidden="true" />
-              </button>
+
+              {activeSelectedComponent && (
+                <button
+                  type="button"
+                  onClick={() => onInspectInGraph(activeSelectedComponent.graphNodeId)}
+                  className="inline-flex items-center gap-1 text-xs font-mono text-[var(--gb-yellow)] hover:underline cursor-pointer shrink-0"
+                >
+                  <span>Open in Graph</span>
+                  <ExternalLink size={11} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
-            {latestLog ? (
+            {/* Clickable Module Pills in Pipeline Order */}
+            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-md bg-[var(--gb-bg1)] border border-[var(--gb-border)]">
+              {activeComponentsList.map((comp) => {
+                const isSelected = comp.id === activeSelectedComponent?.id;
+                return (
+                  <button
+                    key={comp.id}
+                    type="button"
+                    onClick={() => setSelectedComponentId(comp.id)}
+                    className={`px-2.5 py-1 text-xs font-mono font-semibold rounded transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'bg-[var(--gb-bg0)] text-[var(--gb-fg0)] border border-[var(--gb-orange)] shadow-sm'
+                        : 'text-[var(--gb-fg3)] hover:text-[var(--gb-fg0)]'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        comp.accent === 'green'
+                          ? 'bg-[var(--gb-green)]'
+                          : comp.accent === 'yellow'
+                          ? 'bg-[var(--gb-yellow)]'
+                          : comp.accent === 'aqua'
+                          ? 'bg-[var(--gb-aqua)]'
+                          : comp.accent === 'blue'
+                          ? 'bg-[var(--gb-blue)]'
+                          : comp.accent === 'red'
+                          ? 'bg-[var(--gb-red)]'
+                          : 'bg-[var(--gb-orange)]'
+                      }`}
+                    />
+                    <span>{comp.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected Component Code & Invariant Box */}
+            {activeSelectedComponent && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between text-xs font-mono">
                   <span className="text-[var(--gb-yellow)] font-semibold">
-                    {latestLog.component}
+                    {activeSelectedComponent.file} ({activeSelectedComponent.owner})
                   </span>
-                  <span className="text-[var(--gb-aqua)]">{latestLog.symbol}</span>
+                  <span className="text-[var(--gb-aqua)] font-semibold">
+                    {activeSelectedComponent.symbol}
+                  </span>
                 </div>
 
                 <div className="p-2.5 rounded bg-[var(--gb-bg1)] border border-[var(--gb-border)] text-xs text-[var(--gb-fg2)] leading-relaxed">
-                  <strong className="text-[var(--gb-fg0)]">Active Rule / Invariant:</strong>{' '}
-                  {latestLog.rule}
+                  <div className="font-semibold text-[var(--gb-fg0)] mb-0.5">
+                    Role in this turn: {activeSelectedComponent.role}
+                  </div>
+                  <strong className="text-[var(--gb-orange)]">Invariant Verified:</strong>{' '}
+                  {activeSelectedComponent.invariant}
                 </div>
 
                 <CodeViewer
-                  code={latestLog.codeSnippet}
-                  fileName={`turn_${latestLog.turn}_${latestLog.action}.py`}
+                  code={activeSelectedComponent.activeSnippet}
+                  fileName={activeSelectedComponent.file}
                   highlightSymbols={{}}
                 />
-              </div>
-            ) : (
-              <div className="p-6 text-center text-xs text-[var(--gb-fg4)]">
-                Perform an action or click "Auto Solve AI" to watch code execution line-by-line.
               </div>
             )}
           </div>
@@ -848,7 +1375,7 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
             {logs.length === 0 ? (
               <p className="text-xs text-[var(--gb-fg4)]">No turns recorded yet.</p>
             ) : (
-              <div className="divide-y divide-[var(--gb-border)] max-h-[320px] overflow-y-auto pr-1">
+              <div className="divide-y divide-[var(--gb-border)] max-h-[280px] overflow-y-auto pr-1">
                 {logs.map((log, idx) => (
                   <div key={idx} className="py-2.5 flex items-start justify-between gap-3 text-xs">
                     <div className="min-w-0">
@@ -862,6 +1389,8 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
                               ? 'text-[var(--gb-red)]'
                               : log.action === 'EXIT'
                               ? 'text-[var(--gb-green)]'
+                              : log.action === 'INIT_LEVEL'
+                              ? 'text-[var(--gb-purple)]'
                               : 'text-[var(--gb-yellow)]'
                           }`}
                         >
@@ -869,6 +1398,9 @@ export function GameSimulationView({ onInspectInGraph }: GameSimulationViewProps
                         </span>
                         <span className="text-[var(--gb-fg3)]">
                           ➔ ({log.pos[0]},{log.pos[1]})
+                        </span>
+                        <span className="text-[10px] text-[var(--gb-fg4)]">
+                          ({log.activeComponents.length} modules active)
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[var(--gb-fg3)] truncate">
