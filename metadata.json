@@ -1,0 +1,6 @@
+{
+  "name": "itcc47 Graph Atlas",
+  "description": "Interactive Gruvbox code-connection graph explorer for marcogamer46/itcc47-ultra-project across src/student and src/api.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
