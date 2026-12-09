@@ -43,6 +43,14 @@ export interface ProjectNode {
   highlightSymbols: Record<string, string>; // symbol name -> target node id
 }
 
+export interface CodeSnippet {
+  file: string;
+  symbol: string;
+  code: string;
+  lineRange?: string;
+  explanation?: string;
+}
+
 export interface ProjectEdge {
   id: string;
   source: string;
@@ -51,6 +59,10 @@ export interface ProjectEdge {
   label: string;
   symbols: string[];
   explanation: string;
+  callerSnippet?: CodeSnippet;
+  calleeSnippet?: CodeSnippet;
+  dataHandshake?: string;
+  branchNote?: string;
 }
 
 export interface FlowStep {
@@ -1421,6 +1433,33 @@ export const PROJECT_EDGES: ProjectEdge[] = [
     label: 'calls generate_terrain(spec, seed)',
     symbols: ['self._generator.generate_terrain'],
     explanation: 'LevelGenerator calls self._generator.generate_terrain(specification.terrain_spec, seed) through the injected contract.',
+    callerSnippet: {
+      file: 'src/student/level_generator.py',
+      symbol: 'LevelGenerator.generate_level',
+      lineRange: 'lines 81-83',
+      code: `def generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition:
+    rng = random.Random(seed)
+    # Delegates terrain carving to the injected TerrainGeneratorContract
+    terrain = self._generator.generate_terrain(specification.terrain_spec, seed)
+    open_tiles = self._open_tiles(terrain)`,
+      explanation: 'LevelGenerator delegates grid construction without knowing concrete terrain algorithms.',
+    },
+    calleeSnippet: {
+      file: 'src/student/terrain_generator.py',
+      symbol: 'TerrainGenerator.generate_terrain',
+      lineRange: 'lines 77-83',
+      code: `def generate_terrain(self, specification: TerrainGenerationSpec, seed: int) -> Terrain:
+    self._last_seed = seed
+    self._last_spec = specification
+    self._generated += 1
+    rng = random.Random(seed)
+    rows, columns = specification.rows, specification.columns
+    ...
+    return Terrain(terrain_rows=tuple(''.join(entry) for entry in grid))`,
+      explanation: 'TerrainGenerator fulfills TerrainGeneratorContract using seeded PRNG and returns immutable Terrain.',
+    },
+    dataHandshake: 'Passes: TerrainGenerationSpec (dimensions, open tile bounds, topology) + seed: int. Returns: Terrain(terrain_rows).',
+    branchNote: 'Direct student-to-student dependency injection branch.',
   },
 
   // Student -> _values.py (Constructs / Reads)
@@ -1665,5 +1704,340 @@ patrol_next = self._patrol_cells(state, turn + 1)
 if step in patrol_now or step in patrol_next:
     continue`,
     apiBoundaryNote: 'WorldSnapshot and LevelDefinition are frozen; the controller returns one WorldAction per turn.',
+  },
+];
+
+export interface BranchScenario {
+  id: string;
+  title: string;
+  category: 'Module Delegation' | 'Graph Algorithm Branch' | 'Contract Boundary' | 'Sandbox Security' | 'Git Branch';
+  summary: string;
+  sourceModule: string;
+  targetModule: string;
+  sourceNodeId?: string;
+  targetNodeId?: string;
+  callerSnippet: CodeSnippet;
+  calleeSnippet: CodeSnippet;
+  dataContract: {
+    inputs: string[];
+    outputs: string[];
+    invariants: string[];
+  };
+  graphPrinciple: string;
+}
+
+export const BRANCH_SCENARIOS: BranchScenario[] = [
+  {
+    id: 'branch-level-terrain',
+    title: 'Level Generator ➔ Injected Terrain Generator',
+    category: 'Module Delegation',
+    summary:
+      'How Rafak\'s level_generator.py branches into Gonzaga\'s terrain_generator.py using the TerrainGeneratorContract Protocol without importing concrete classes.',
+    sourceModule: 'src/student/level_generator.py',
+    targetModule: 'src/student/terrain_generator.py',
+    sourceNodeId: 'student-level',
+    targetNodeId: 'student-terrain',
+    callerSnippet: {
+      file: 'src/student/level_generator.py',
+      symbol: 'LevelGenerator.generate_level',
+      lineRange: 'lines 81-86',
+      code: `def generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition:
+    rng = random.Random(seed)
+    # BRANCH: delegates to injected generator
+    terrain = self._generator.generate_terrain(specification.terrain_spec, seed)
+    open_tiles = self._open_tiles(terrain)
+    start, exit_pos = self._pick_endpoints(rng, specification, terrain, open_tiles)`,
+      explanation: 'LevelGenerator does not construct TerrainGenerator directly. It calls the member saved in __init__.',
+    },
+    calleeSnippet: {
+      file: 'src/student/terrain_generator.py',
+      symbol: 'TerrainGenerator.generate_terrain',
+      lineRange: 'lines 77-84',
+      code: `def generate_terrain(self, specification: TerrainGenerationSpec, seed: int) -> Terrain:
+    self._last_seed = seed
+    self._last_spec = specification
+    self._generated += 1
+    rng = random.Random(seed)
+    ...
+    return Terrain(terrain_rows=tuple(''.join(entry) for entry in grid))`,
+      explanation: 'TerrainGenerator computes the grid using local random.Random(seed) and returns canonical immutable Terrain.',
+    },
+    dataContract: {
+      inputs: ['specification.terrain_spec: TerrainGenerationSpec', 'seed: int (deterministic)'],
+      outputs: ['terrain: Terrain (tuple of row strings containing only "#" and ".")'],
+      invariants: [
+        'Deterministic across fresh instances with identical seed and spec',
+        'Output rows must be rectangular and contain only wall ("#") and floor (".")',
+        'Does not mutate any global random state',
+      ],
+    },
+    graphPrinciple:
+      'Module 7 §1: Structural decoupling. The caller depends on the Protocol contract edge rather than a concrete implementation class, forming an acyclic dependency graph.',
+  },
+  {
+    id: 'branch-tree-topology',
+    title: 'BRANCHING_TREE Branch Detection in TerrainGenerator',
+    category: 'Graph Algorithm Branch',
+    summary:
+      'How terrain_generator.py creates and validates genuine tree branching: preventing cycles (acyclic=True) while searching for degree >= 3 junction vertices.',
+    sourceModule: 'src/student/terrain_generator.py',
+    targetModule: 'src/api/_values.py (TerrainTopology.BRANCHING_TREE)',
+    sourceNodeId: 'student-terrain',
+    targetNodeId: 'api-values',
+    callerSnippet: {
+      file: 'src/student/terrain_generator.py',
+      symbol: 'TerrainGenerator._grow_tree & _has_branch',
+      lineRange: 'lines 63-75',
+      code: `@staticmethod
+def _has_branch(opened):
+    # Tests whether any floor cell touches >= 3 floor neighbors (branch junction)
+    for row, column in opened:
+        degree = sum((neighbor in opened) for neighbor in (
+            (row - 1, column), (row + 1, column), (row, column - 1), (row, column + 1)
+        ))
+        if degree >= 3:
+            return True
+    return False`,
+      explanation: 'Calculates the vertex degree in the floor graph. A node with degree >= 3 guarantees a branch bifurcation.',
+    },
+    calleeSnippet: {
+      file: 'src/student/terrain_generator.py',
+      symbol: 'TerrainGenerator.generate_terrain (BRANCHING_TREE branch)',
+      lineRange: 'lines 93-100',
+      code: `elif topology is TerrainTopology.BRANCHING_TREE:
+    # Grow candidate trees until one hits the target open count and
+    # contains a degree-3 branch.
+    attempts = max(specification.max_attempts * 4, 8)
+    opened = self._grow_tree(rng, rows, columns, target, acyclic=True)
+    for _ in range(attempts):
+        if len(opened) == target and self._has_branch(opened):
+            break
+        opened = self._grow_tree(rng, rows, columns, target, acyclic=True)`,
+      explanation: 'Repeatedly explores candidate trees with the seeded rng until target count and degree-3 branch exist.',
+    },
+    dataContract: {
+      inputs: ['opened: set[tuple[int, int]] (active floor coordinates)'],
+      outputs: ['bool (True if any coordinate has degree >= 3)'],
+      invariants: [
+        'acyclic=True enforces connections == 1 on expansion, preventing cycles',
+        'degree >= 3 creates at least one fork so the path is not a single degenerate corridor',
+      ],
+    },
+    graphPrinciple:
+      'Module 7 §1 & §2: A tree has no cycles and a unique simple path between any pair of vertices. When degree >= 3, multiple branches radiate from the junction.',
+  },
+  {
+    id: 'branch-dijkstra-search',
+    title: 'AgentController Dijkstra Search State-Space Branches',
+    category: 'Graph Algorithm Branch',
+    summary:
+      'How Batoy\'s controller branches across 3 action categories (orthogonal moves, static enemy engagements, and wait pauses) over time-expanded state tuples.',
+    sourceModule: 'src/student/controller.py',
+    targetModule: 'src/api/_values.py (WorldSnapshot & WorldAction)',
+    sourceNodeId: 'student-controller',
+    targetNodeId: 'api-values',
+    callerSnippet: {
+      file: 'src/student/controller.py',
+      symbol: 'AgentController._plan (Branching loop)',
+      lineRange: 'lines 63-87',
+      code: `# BRANCH 1: Orthogonal moves (East, West, South, North)
+for step_row, step_column, action_type in moves:
+    step = Position(position.row + step_row, position.column + step_column)
+    if not state.level.terrain.is_traversable(step):
+        continue
+    if step in patrol_now or step in patrol_next:
+        continue
+    node = (step, turn + 1, defeated)
+    if cost + 1 < dist.get(node, float("inf")):
+        dist[node] = cost + 1
+        previous[node] = (current, action_type, None)
+        heapq.heappush(pending, (cost + 1, node))
+
+# BRANCH 2: Combat ENGAGE on adjacent undefeated static enemies
+if position not in patrol_now and position not in patrol_next:
+    for enemy in static_enemies:
+        if enemy.enemy_id not in defeated and abs(enemy.position.row - position.row) + abs(enemy.position.column - position.column) == 1:
+            node = (position, turn + 1, defeated | {enemy.enemy_id})
+            step_cost = cost + 1 + enemy.encounter_penalty
+            heapq.heappush(pending, (step_cost, node))
+
+# BRANCH 3: WAIT in place for moving patrol to clear
+if WorldActionType.WAIT in state.allowed_actions:
+    node = (position, turn + 1, defeated)
+    heapq.heappush(pending, (cost + 1, node))`,
+      explanation: 'Expands the state-space graph across (position, turn, defeated). Each branch represents an alternative decision.',
+    },
+    calleeSnippet: {
+      file: 'src/student/controller.py',
+      symbol: 'AgentController.choose_action',
+      lineRange: 'lines 100-111',
+      code: `def choose_action(self, state, agent_id) -> WorldAction:
+    if position == state.level.exit:
+        return WorldAction(action_type=WorldActionType.EXIT)
+    ...
+    plan = self._plan(state)
+    if plan:
+        action_type, target_id = plan[0]
+        return WorldAction(action_type=action_type, target_id=target_id)
+    return WorldAction.wait()`,
+      explanation: 'Takes the first step of the recovered minimum-cost path from the previous dictionary backtrack.',
+    },
+    dataContract: {
+      inputs: ['state: WorldSnapshot (frozen observation of grid, agent position, and patrol schedules)'],
+      outputs: ['WorldAction(action_type=WorldActionType, target_id=str | None)'],
+      invariants: [
+        'Agent position must never collide with a moving patrol at turn or turn + 1',
+        'State space incorporates (position, turn, defeated_ids) to prevent discarding valid revisits',
+      ],
+    },
+    graphPrinciple:
+      'Module 7 §10 & §15: Game AI State-Space modeling. Moving patrols and defeatable obstacles mean the graph state must be (position, turn, inventory), not just (position).',
+  },
+  {
+    id: 'branch-adapter-detachment',
+    title: 'Host Worker ➔ Boundary Adapters Detachment',
+    category: 'Contract Boundary',
+    summary:
+      'How the host worker bridges student entity instances into canonical definitions: reading getters exactly once and verifying _exact(Position) to prevent sneaky runtime hooks.',
+    sourceModule: 'src/workbench/worker.py',
+    targetModule: 'src/api/_adapters.py',
+    sourceNodeId: 'runtime-worker',
+    targetNodeId: 'api-adapters',
+    callerSnippet: {
+      file: 'src/workbench/worker.py',
+      symbol: 'worker.py Entity Ingestion',
+      lineRange: 'lines 6-12',
+      code: `from src.api import (
+    Position, to_character_definition, to_artifact_definition,
+    to_enemy_definition, GenerationFailure, ContractViolation
+)
+
+# Ingest student entities through capture-once adapters
+char_def = to_character_definition(student_character)
+art_def = to_artifact_definition(student_artifact)
+enm_def = to_enemy_definition(student_enemy)`,
+      explanation: 'Worker detaches student objects immediately so student getters cannot execute during referee turns.',
+    },
+    calleeSnippet: {
+      file: 'src/api/_adapters.py',
+      symbol: '_adapters._entity_values & to_artifact_definition',
+      lineRange: 'lines 34-48',
+      code: `def _entity_values(source: object, component: str, id_field: str, amount_field: str):
+    identity = _capture(source, component, id_field)
+    position = _capture(source, component, "position")
+    amount = _capture(source, component, amount_field)
+    _identity(identity, id_field)
+    # Reject foreign/subclass hooks before touching coordinates:
+    _exact(position, Position, "position")
+    detached_position = Position(position.row, position.column)
+    _integer(amount, amount_field, 0)
+    return identity, detached_position, amount`,
+      explanation: 'Guarantees the position is an exact canonical Position, detaching it into a brand-new instance.',
+    },
+    dataContract: {
+      inputs: ['source: CharacterContract | ArtifactContract | EnemyContract'],
+      outputs: ['CharacterDefinition | ArtifactDefinition | EnemyDefinition'],
+      invariants: [
+        'Throws ContractViolation(component, field, reason) on missing/failing getter or bad type',
+        'Detaches nested Position coordinates so student references cannot mutate during simulation',
+      ],
+    },
+    graphPrinciple:
+      'Module 7 §1: Boundary contracts. Formalizes the interface between student code and instructor engine as a directional, validated boundary edge.',
+  },
+  {
+    id: 'branch-import-sandbox',
+    title: 'Sandbox Import Hook (StudentLoader ➔ src.api / stdlib)',
+    category: 'Sandbox Security',
+    summary:
+      'How the custom MetaPathFinder in loader.py intercepts Python imports from student files and blocks unauthorized libraries.',
+    sourceModule: 'src/framework/submission/loader.py',
+    targetModule: 'src/api/__init__.py',
+    sourceNodeId: 'runtime-loader',
+    targetNodeId: 'api-init',
+    callerSnippet: {
+      file: 'src/framework/submission/loader.py',
+      symbol: 'StudentLoader.guarded_import & _allowed',
+      lineRange: 'lines 45-55',
+      code: `def _allowed(self, name):
+    if (name in ("src", "src.api", "src.student")
+            or name.startswith(("src.api.", "src.student."))
+            or name.split(".")[0] in sys.stdlib_module_names
+            or name.split(".")[0] in sys.builtin_module_names):
+        return
+    raise ImportBoundaryError("FORBIDDEN_IMPORT")`,
+      explanation: 'Checks every import requested by student code against the whitelist.',
+    },
+    calleeSnippet: {
+      file: 'src/framework/submission/loader.py',
+      symbol: 'StudentLoader.exec_module',
+      lineRange: 'lines 135-143',
+      code: `def exec_module(self, module):
+    source = source_bytes(self.root, self.manifest, relative)
+    module.__file__ = str(self.root / relative)
+    self.loaded_sources.append(relative)
+    exec(compile(source, module.__file__, "exec"), module.__dict__)`,
+      explanation: 'Compiles and executes the verified student module byte-for-byte matching the SHA-256 manifest.',
+    },
+    dataContract: {
+      inputs: ['name: str (requested import string, e.g. "src.api")'],
+      outputs: ['module object or ImportBoundaryError'],
+      invariants: [
+        'Rejects foreign packages (e.g. requests, networkx, subprocess)',
+        'Audits os.system/subprocess calls to prevent shell escape',
+      ],
+    },
+    graphPrinciple:
+      'Module 7 §1: Closed dependency graph. Every reachable node must lie within the permitted set of vertices V.',
+  },
+  {
+    id: 'branch-git-pages',
+    title: 'Git Deployment Branch Bridge (main ➔ gh-pages)',
+    category: 'Git Branch',
+    summary:
+      'How the source code branch (main) connects to the production deployment branch (gh-pages) to serve the live site on GitHub Pages.',
+    sourceModule: 'Git Branch: main (Source Code)',
+    targetModule: 'Git Branch: gh-pages (Static Artifacts)',
+    callerSnippet: {
+      file: 'Terminal Deployment',
+      symbol: 'Build & Export Pipeline',
+      lineRange: 'npm run build',
+      code: `# 1. Compile React + TypeScript + Tailwind into static assets
+npm run build
+# Outputs minified HTML, CSS, JS into dist/
+
+# 2. Commit working source tree to main
+git checkout -b main
+git add .
+git commit -m "Initial release of itcc47 Graph Atlas"
+git push -u origin main`,
+      explanation: 'Compiles the app and preserves all readable source code on the main branch.',
+    },
+    calleeSnippet: {
+      file: 'Git Remote',
+      symbol: 'GitHub Pages Release Bridge',
+      lineRange: 'gh-pages',
+      code: `# 3. Extract dist/ into dedicated gh-pages branch
+git checkout -b gh-pages
+cp -r dist/* .
+touch .nojekyll
+git add .
+git commit -m "Deploy to GitHub Pages"
+git push -u origin gh-pages --force
+
+# 4. GitHub Pages serves at:
+# https://marcogamer46.github.io/itcc47-graph-atlas/`,
+      explanation: 'Serves the built application directly from the root of the gh-pages branch.',
+    },
+    dataContract: {
+      inputs: ['Source repository files on main', 'Personal Access Token with repo scope'],
+      outputs: ['Live HTTPS static endpoint: https://marcogamer46.github.io/itcc47-graph-atlas/'],
+      invariants: [
+        'base: "./" in vite.config.ts enables relative path asset resolution on GitHub Pages',
+        '.nojekyll prevents GitHub Pages from filtering out files with leading underscores',
+      ],
+    },
+    graphPrinciple:
+      'A software deployment pipeline is a directed acyclic workflow graph: Source (main) ➔ Compile ➔ Artifacts (gh-pages) ➔ CDN.',
   },
 ];

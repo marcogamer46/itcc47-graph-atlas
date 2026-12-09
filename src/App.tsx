@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { BranchConnectionsView } from './components/BranchConnectionsView';
 import { DataFlowView } from './components/DataFlowView';
+import { GameSimulationView } from './components/GameSimulationView';
 import { GraphCanvas } from './components/GraphCanvas';
 import { Header, type AppView } from './components/Header';
 import { MatrixView } from './components/MatrixView';
@@ -93,6 +95,14 @@ export default function App() {
               />
             </div>
           </div>
+        )}
+
+        {activeView === 'game' && (
+          <GameSimulationView onInspectInGraph={handleInspectInGraph} />
+        )}
+
+        {activeView === 'branches' && (
+          <BranchConnectionsView onInspectInGraph={handleInspectInGraph} />
         )}
 
         {activeView === 'matrix' && (

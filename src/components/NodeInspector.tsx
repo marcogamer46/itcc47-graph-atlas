@@ -29,6 +29,7 @@ export function NodeInspector({
   selectedEdgeId,
 }: NodeInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
+  const [expandedEdgeId, setExpandedEdgeId] = useState<string | null>(null);
 
   const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
   const outgoingEdges = edges.filter((e) => e.source === node.id);

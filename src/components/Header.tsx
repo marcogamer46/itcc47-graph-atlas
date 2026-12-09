@@ -1,6 +1,6 @@
 import { Moon, Sun } from 'lucide-react';
 
-export type AppView = 'graph' | 'matrix' | 'flow';
+export type AppView = 'graph' | 'game' | 'branches' | 'matrix' | 'flow';
 
 interface HeaderProps {
   activeView: AppView;
@@ -11,6 +11,8 @@ interface HeaderProps {
 
 const NAV_ITEMS: { id: AppView; label: string }[] = [
   { id: 'graph', label: 'Architecture Graph' },
+  { id: 'game', label: 'Game Simulation' },
+  { id: 'branches', label: 'Branch Connections' },
   { id: 'matrix', label: 'Adjacency Matrix' },
   { id: 'flow', label: 'Data Flow' },
 ];
