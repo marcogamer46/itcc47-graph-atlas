@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnnotatedCodeView } from './components/AnnotatedCodeView';
 import { BranchConnectionsView } from './components/BranchConnectionsView';
 import { DataFlowView } from './components/DataFlowView';
 import { GameSimulationView } from './components/GameSimulationView';
@@ -104,6 +105,10 @@ export default function App() {
 
         {activeView === 'generator' && (
           <GeneratorExplorerView onInspectInGraph={handleInspectInGraph} />
+        )}
+
+        {activeView === 'annotated' && (
+          <AnnotatedCodeView onInspectInGraph={(nodeId) => handleInspectInGraph(nodeId, null)} />
         )}
 
         {activeView === 'branches' && (

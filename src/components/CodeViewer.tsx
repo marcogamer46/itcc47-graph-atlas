@@ -1,11 +1,12 @@
-import { Check, Copy } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Check, Copy, Maximize2, Minimize2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 interface CodeViewerProps {
   code: string;
   fileName: string;
   highlightSymbols: Record<string, string>;
   onNavigateNode?: (nodeId: string) => void;
+  allowFullscreen?: boolean;
 }
 
 const PY_KEYWORDS = new Set([
@@ -40,8 +41,22 @@ export function CodeViewer({
   fileName,
   highlightSymbols,
   onNavigateNode,
+  allowFullscreen = true,
 }: CodeViewerProps) {
   const [copied, setCopied] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code).catch(() => {});
@@ -128,8 +143,18 @@ export function CodeViewer({
     }
 
     if (commentPart) {
+      const isTeachingComment = /^#\s*\[(OOP|FUNC|CONTRACT|GUARD|SECURITY|IMPORT|ADAPTER|DETERMINISM|GRAPH RULE|EXPLICIT PUBLIC API|PYTHON PACKAGE MARKER)/.test(
+        commentPart
+      );
       tokens.push(
-        <span key="comment" className="italic text-[#7c6f64] dark:text-[#928374]">
+        <span
+          key="comment"
+          className={
+            isTeachingComment
+              ? 'italic text-[#427b58] dark:text-[#8ec07c] font-medium'
+              : 'italic text-[#7c6f64] dark:text-[#928374]'
+          }
+        >
           {commentPart}
         </span>
       );
@@ -140,30 +165,70 @@ export function CodeViewer({
 
   const lines = code.split('\n');
 
-  return (
-    <div className="rounded-md border border-[var(--gb-border)] bg-[var(--gb-bg-hard)] overflow-hidden">
-      <div className="flex items-center justify-between gap-4 px-3.5 py-2 border-b border-[var(--gb-border)] bg-[var(--gb-bg1)]">
-        <span className="font-mono text-xs text-[var(--gb-fg2)] truncate">{fileName}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-[var(--gb-border-strong)] bg-[var(--gb-bg0)] text-[var(--gb-fg1)] hover:bg-[var(--gb-bg2)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {copied ? (
-            <>
-              <Check size={12} className="text-[var(--gb-green)]" aria-hidden="true" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy size={12} aria-hidden="true" />
-              <span>Copy</span>
-            </>
+  const viewerContent = (
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-[var(--gb-bg-hard)] overflow-hidden'
+          : 'rounded-md border border-[var(--gb-border)] bg-[var(--gb-bg-hard)] overflow-hidden'
+      }
+    >
+      <div className="flex items-center justify-between gap-4 px-3.5 py-2 border-b border-[var(--gb-border)] bg-[var(--gb-bg1)] shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-mono text-xs text-[var(--gb-fg2)] truncate">{fileName}</span>
+          {isFullscreen && (
+            <span className="text-[11px] font-mono text-[var(--gb-fg4)] hidden sm:inline">
+              · {lines.length} lines · Press Esc to exit
+            </span>
           )}
-        </button>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-[var(--gb-border-strong)] bg-[var(--gb-bg0)] text-[var(--gb-fg1)] hover:bg-[var(--gb-bg2)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check size={12} className="text-[var(--gb-green)]" aria-hidden="true" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy size={12} aria-hidden="true" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+
+          {allowFullscreen && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              aria-label={isFullscreen ? 'Exit fullscreen code view' : 'Expand code to fullscreen'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-[var(--gb-border-strong)] bg-[var(--gb-bg0)] text-[var(--gb-fg1)] hover:bg-[var(--gb-bg2)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 size={12} className="text-[var(--gb-orange)]" aria-hidden="true" />
+                  <span>Exit Fullscreen</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 size={12} className="text-[var(--gb-yellow)]" aria-hidden="true" />
+                  <span>Fullscreen</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="overflow-x-auto p-3 font-mono text-[12px] leading-[1.6]">
+      <div
+        className={`overflow-auto p-3 font-mono leading-[1.6] ${
+          isFullscreen ? 'flex-1 text-[13px] p-5' : 'text-[12px]'
+        }`}
+      >
         <table className="w-full border-collapse">
           <tbody>
             {lines.map((line, idx) => (
@@ -179,4 +244,6 @@ export function CodeViewer({
       </div>
     </div>
   );
+
+  return viewerContent;
 }

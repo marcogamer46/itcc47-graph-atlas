@@ -1,6 +1,6 @@
 import { Moon, Sun } from 'lucide-react';
 
-export type AppView = 'graph' | 'game' | 'branches' | 'matrix' | 'flow' | 'generator';
+export type AppView = 'graph' | 'game' | 'generator' | 'annotated' | 'branches' | 'matrix' | 'flow';
 
 interface HeaderProps {
   activeView: AppView;
@@ -11,16 +11,17 @@ interface HeaderProps {
 
 const NAV_ITEMS: { id: AppView; label: string }[] = [
   { id: 'graph', label: 'Architecture Graph' },
-  { id: 'game', label: 'Game Simulation' },
-  { id: 'generator', label: 'Terrain & Level Explorer' },
-  { id: 'branches', label: 'Branch Connections' },
-  { id: 'matrix', label: 'Adjacency Matrix' },
+  { id: 'game', label: 'Game Sim' },
+  { id: 'generator', label: 'Terrain & Level' },
+  { id: 'annotated', label: 'OOP & .py Code' },
+  { id: 'branches', label: 'Branches' },
+  { id: 'matrix', label: 'Matrix' },
   { id: 'flow', label: 'Data Flow' },
 ];
 
 export function Header({ activeView, onSelectView, theme, onToggleTheme }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-3.5 border-b border-[var(--gb-border)] bg-[var(--gb-bg0)] transition-colors duration-200">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 py-3.5 border-b border-[var(--gb-border)] bg-[var(--gb-bg0)] transition-colors duration-200">
       <button
         type="button"
         onClick={() => onSelectView('graph')}
@@ -29,7 +30,7 @@ export function Header({ activeView, onSelectView, theme, onToggleTheme }: Heade
         itcc47 Graph Atlas
       </button>
 
-      <nav aria-label="Primary views" className="flex items-center gap-6 overflow-x-auto">
+      <nav aria-label="Primary views" className="flex items-center gap-5 overflow-x-auto">
         {NAV_ITEMS.map((item) => {
           const isActive = activeView === item.id;
           return (
