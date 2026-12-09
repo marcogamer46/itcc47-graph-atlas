@@ -30,7 +30,7 @@ interface TeammateRole {
 
 const TEAMMATES: TeammateRole[] = [
   {
-    name: 'Gonzaga',
+    name: 'Module Alpha',
     file: 'terrain_generator.py',
     nickname: 'The Map Maker',
     emoji: '🗺️',
@@ -38,21 +38,21 @@ const TEAMMATES: TeammateRole[] = [
     whatTheyDo:
       'Creates the maze floor (.) and solid walls (#). Makes sure the maze has corridors, corners, and branching forks with degree >= 3 without accidental dead loops.',
     analogy: 'Builds the empty stone dungeon rooms and hallways.',
-    whoTheyTalkTo: 'Hands the finished floor over to Rafak to decorate.',
+    whoTheyTalkTo: 'Hands the finished floor over to Module Beta to decorate.',
   },
   {
-    name: 'Rafak',
+    name: 'Module Beta',
     file: 'level_generator.py',
     nickname: 'The Room Decorator',
     emoji: '🚪',
     accent: 'border-[#b57614] bg-[#b57614]/10 text-[#fabd2f]',
     whatTheyDo:
-      'Takes Gonzaga’s empty map and places the green Start door, the red Exit door, shiny gems, and dangerous monsters so none of them overlap or block the spawn.',
+      'Takes Module Alpha’s empty map and places the green Start door, the red Exit door, shiny gems, and dangerous monsters so none of them overlap or block the spawn.',
     analogy: 'Decorates the dungeon with doors, treasure chests, and monsters.',
-    whoTheyTalkTo: 'Calls Gonzaga to get the floor, then packs everything into a LevelDefinition.',
+    whoTheyTalkTo: 'Calls Module Alpha to get the floor, then packs everything into a LevelDefinition.',
   },
   {
-    name: 'Sanchez',
+    name: 'Module Gamma',
     file: 'character.py',
     nickname: 'The Player Profile',
     emoji: '👤',
@@ -63,7 +63,7 @@ const TEAMMATES: TeammateRole[] = [
     whoTheyTalkTo: 'Registered into the level so the referee knows who is playing.',
   },
   {
-    name: 'Oepena',
+    name: 'Module Delta',
     file: 'artifact.py & enemy.py',
     nickname: 'The Items & Monsters',
     emoji: '💎',
@@ -71,10 +71,10 @@ const TEAMMATES: TeammateRole[] = [
     whatTheyDo:
       'Creates the collectible Gems (+points) and the Monsters (-penalty). Holds their coordinates and values as clean, read-only data.',
     analogy: 'The game pieces: gold coins and guard traps.',
-    whoTheyTalkTo: 'Placed on tiles by Rafak; collected or fought by Batoy’s AI.',
+    whoTheyTalkTo: 'Placed on tiles by Module Beta; collected or fought by Module Epsilon’s AI.',
   },
   {
-    name: 'Batoy',
+    name: 'Module Epsilon',
     file: 'controller.py',
     nickname: 'The AI Brain',
     emoji: '🧠',
@@ -142,7 +142,7 @@ export function PlainEnglishGuide() {
                 Step 1 · Build Map
               </div>
               <div className="mt-1 font-semibold text-xs text-[var(--gb-fg0)]">
-                Gonzaga carves floor
+                Module Alpha carves floor
               </div>
               <p className="mt-1 text-[11px] text-[var(--gb-fg3)] leading-relaxed">
                 Creates the maze grid so walls (#) and corridors (.) are clean and connected.
@@ -154,7 +154,7 @@ export function PlainEnglishGuide() {
                 Step 2 · Add Content
               </div>
               <div className="mt-1 font-semibold text-xs text-[var(--gb-fg0)]">
-                Rafak &amp; Oepena populate
+                Module Beta &amp; Module Delta populate
               </div>
               <p className="mt-1 text-[11px] text-[var(--gb-fg3)] leading-relaxed">
                 Places Start, Exit, Gems (+points), and Monsters (-penalty) without blocking paths.
@@ -166,7 +166,7 @@ export function PlainEnglishGuide() {
                 Step 3 · Think &amp; Solve
               </div>
               <div className="mt-1 font-semibold text-xs text-[var(--gb-fg0)]">
-                Batoy's AI pathfinds
+                Module Epsilon's AI pathfinds
               </div>
               <p className="mt-1 text-[11px] text-[var(--gb-fg3)] leading-relaxed">
                 Runs Dijkstra search to time around moving guards, gather gems, and find the exit.

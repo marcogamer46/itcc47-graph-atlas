@@ -126,7 +126,7 @@ export const PROJECT_NODES: ProjectNode[] = [
     shortName: 'terrain_generator.py',
     primarySymbol: 'TerrainGenerator',
     layer: 'student',
-    owner: 'Gonzaga',
+    owner: 'Module Alpha',
     role: 'Deterministic Terrain Layout',
     summary:
       'Generates rectangular ASCII grids (# walls, . floor) deterministically from a seed and TerrainGenerationSpec across STRAIGHT_PATH, BENT_PATH, BRANCHING_TREE, and GENERAL topologies.',
@@ -266,7 +266,7 @@ class TerrainGenerator:
     shortName: 'level_generator.py',
     primarySymbol: 'LevelGenerator',
     layer: 'student',
-    owner: 'Rafak',
+    owner: 'Module Beta',
     role: 'Level Assembly & Entity Placement',
     summary:
       'Receives an injected TerrainGeneratorContract, picks start/exit endpoints using degree-1 vertices or Manhattan distance bounds, places artifacts and enemies, and outputs a frozen LevelDefinition.',
@@ -422,7 +422,7 @@ class LevelGenerator:
     shortName: 'character.py',
     primarySymbol: 'Character',
     layer: 'student',
-    owner: 'Sanchez',
+    owner: 'Module Gamma',
     role: 'Player Identity Wrapper',
     summary:
       'Immutable student wrapper that validates agent_id immediately via CharacterDefinition and exposes a read-only agent_id property matching CharacterContract.',
@@ -465,7 +465,7 @@ class Character:
     shortName: 'artifact.py',
     primarySymbol: 'Artifact',
     layer: 'student',
-    owner: 'Oepena',
+    owner: 'Module Delta',
     role: 'Collectible Item Entity',
     summary:
       'Read-only collectible wrapper storing artifact_id, Position, and nonnegative value; validated on construction through ArtifactDefinition.',
@@ -521,7 +521,7 @@ class Artifact:
     shortName: 'enemy.py',
     primarySymbol: 'Enemy',
     layer: 'student',
-    owner: 'Oepena',
+    owner: 'Module Delta',
     role: 'Hazard Entity Wrapper',
     summary:
       'Read-only hazard wrapper storing enemy_id, Position, and nonnegative encounter_penalty; enforces strict types immediately via EnemyDefinition.',
@@ -581,7 +581,7 @@ class Enemy:
     shortName: 'controller.py',
     primarySymbol: 'AgentController',
     layer: 'student',
-    owner: 'Batoy',
+    owner: 'Module Epsilon',
     role: 'Time-Expanded Dijkstra Solver',
     summary:
       'Runs Dijkstra shortest-path search over state tuples (Position, turn, frozenset[defeated_enemy_ids]), timing moves around moving patrols and choosing ENGAGE vs WAIT to reach exit at minimum cost.',
@@ -1732,7 +1732,7 @@ export const BRANCH_SCENARIOS: BranchScenario[] = [
     title: 'Level Generator ➔ Injected Terrain Generator',
     category: 'Module Delegation',
     summary:
-      'How Rafak\'s level_generator.py branches into Gonzaga\'s terrain_generator.py using the TerrainGeneratorContract Protocol without importing concrete classes.',
+      'How Module Beta\'s level_generator.py branches into Module Alpha\'s terrain_generator.py using the TerrainGeneratorContract Protocol without importing concrete classes.',
     sourceModule: 'src/student/level_generator.py',
     targetModule: 'src/student/terrain_generator.py',
     sourceNodeId: 'student-level',
@@ -1831,7 +1831,7 @@ def _has_branch(opened):
     title: 'AgentController Dijkstra Search State-Space Branches',
     category: 'Graph Algorithm Branch',
     summary:
-      'How Batoy\'s controller branches across 3 action categories (orthogonal moves, static enemy engagements, and wait pauses) over time-expanded state tuples.',
+      'How Module Epsilon\'s controller branches across 3 action categories (orthogonal moves, static enemy engagements, and wait pauses) over time-expanded state tuples.',
     sourceModule: 'src/student/controller.py',
     targetModule: 'src/api/_values.py (WorldSnapshot & WorldAction)',
     sourceNodeId: 'student-controller',
